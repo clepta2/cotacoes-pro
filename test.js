@@ -26,33 +26,26 @@ assert(resFree.status === 200, 'Requisição anônima responde HTTP 200');
 assert(resFree.headers.get('x-cotacoes-plan') === 'free', 'Requisição anônima recebe plano free');
 assert(resFree.headers.get('x-cotacoes-ratelimit-limit') === '30', 'Plano free tem limite de 30 RPM');
 
-// 1.2 Requisição com chave Starter
-const resStarter = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-  headers: { 'Authorization': 'Bearer cot_start_live_sandbox123' }
-}), {});
-assert(resStarter.headers.get('x-cotacoes-plan') === 'starter', 'Token cot_start_ resolve plano starter');
-assert(resStarter.headers.get('x-cotacoes-ratelimit-limit') === '60', 'Plano starter tem 60 RPM');
+// 1.2 Sem chave obrigatoria e sem elevacao por prefixo inventado:
+// qualquer token (starter/pro/business/master) continua no limite
+// publico gratuito por IP (30 RPM). IPs distintos isolam os buckets.
+for (const [rotulo, headers] of [
+  ['cot_start_', { 'Authorization': 'Bearer cot_start_fake', 'cf-connecting-ip': '198.51.100.11' }],
+  ['cot_pro_', { 'x-api-key': 'cot_pro_fake', 'cf-connecting-ip': '198.51.100.12' }],
+  ['cot_biz_', { 'Authorization': 'Bearer cot_biz_fake', 'cf-connecting-ip': '198.51.100.13' }],
+  ['cot_master_', { 'Authorization': 'Bearer cot_master_fake', 'cf-connecting-ip': '198.51.100.14' }],
+]) {
+  const r = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', { headers }), {});
+  assert(r.status === 200, `Token falso ${rotulo} responde 200 sem chave obrigatoria`);
+  assert(r.headers.get('x-cotacoes-plan') === 'free', `Token falso ${rotulo} nao eleva plano (free)`);
+  assert(r.headers.get('x-cotacoes-ratelimit-limit') === '30', `Token falso ${rotulo} mantem limite publico de 30 RPM`);
+}
 
-// 1.3 Requisição com chave Pro via x-api-key
-const resPro = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-  headers: { 'x-api-key': 'cot_pro_live_sandbox456' }
-}), {});
-assert(resPro.headers.get('x-cotacoes-plan') === 'pro', 'Header x-api-key cot_pro_ resolve plano pro');
-assert(resPro.headers.get('x-cotacoes-ratelimit-limit') === '300', 'Plano pro tem 300 RPM');
-
-// 1.4 Requisição com chave Business
-const resBiz = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-  headers: { 'Authorization': 'Bearer cot_biz_enterprise789' }
-}), {});
-assert(resBiz.headers.get('x-cotacoes-plan') === 'business', 'Token cot_biz_ resolve plano business');
-assert(resBiz.headers.get('x-cotacoes-ratelimit-limit') === '1200', 'Plano business tem 1200 RPM');
-
-// 1.5 Requisição com chave Master Admin
-const resMaster = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-  headers: { 'Authorization': 'Bearer cot_master_admin_root' }
-}), {});
-assert(resMaster.headers.get('x-cotacoes-plan') === 'master', 'Token cot_master_ resolve plano master');
-assert(resMaster.headers.get('x-cotacoes-ratelimit-limit') === '3000', 'Plano master tem 3000 RPM');
+// 1.3 API publica somente leitura: escrita retorna 405; health sem chave 200
+const res405 = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', { method: 'DELETE', headers: { 'cf-connecting-ip': '198.51.100.15' } }), {});
+assert(res405.status === 405, 'DELETE retorna 405 (somente leitura)');
+const resHealthPublico = await worker.fetch(new Request('https://api.test/health', { headers: { 'cf-connecting-ip': '198.51.100.16' } }), {});
+assert(resHealthPublico.status === 200, 'GET /health sem chave retorna 200');
 
 // ─── 2. TESTE DE RATE LIMITING DINÂMICO & HTTP 429 ───
 console.log('\n--- 2. Rate Limiting Dinâmico & Bloqueio HTTP 429 ---');
@@ -64,7 +57,7 @@ let retryAfterHeader = null;
 // Esgota as 30 requisições do plano free
 for (let i = 0; i < 35; i++) {
   const r = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-    headers: { 'Authorization': `Bearer ${testKey}` }
+    headers: { 'Authorization': `Bearer ${testKey}`, 'cf-connecting-ip': '198.51.100.20' }
   }), {});
   if (r.status === 429) {
     atingiu429 = true;
@@ -163,7 +156,7 @@ const chaveTesteDiario = 'cot_free_daily_overflow_key';
 // Configura requisições até exceder o limite diário
 for (let i = 0; i < 505; i++) {
   const r = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-    headers: { 'Authorization': `Bearer ${chaveTesteDiario}` }
+    headers: { 'Authorization': `Bearer ${chaveTesteDiario}`, 'cf-connecting-ip': '198.51.100.21' }
   }), {});
   if (r.status === 429) {
     const b = await r.json();
@@ -326,15 +319,16 @@ const resBuscaCelic = await worker.fetch(new Request('https://api.test/api/cotac
 const dataBuscaCelic = await resBuscaCelic.json();
 assert(dataBuscaCelic.totalEncontrados >= 1, 'Localizou indicador via alias celic');
 
-// ─── 19. PLANO STARTER 86.400 REQ/DIA (1 REQ/S 24/7) ───
-console.log('\n--- 19. Validação do Plano Starter 86.400 req/dia (1 req/s) ---');
+// ─── 19. TOKEN FALSO NAO CRIA COTA DE 86.400/DIA ───
+console.log('\n--- 19. Token falso mantem cota publica (sem elevacao) ---');
 
 const resStarterCheck = await worker.fetch(new Request('https://api.test/api/cotacoes/USD', {
-  headers: { 'Authorization': 'Bearer cot_start_live_token' }
+  headers: { 'Authorization': 'Bearer cot_start_fake', 'cf-connecting-ip': '198.51.100.41' }
 }), {});
-assert(resStarterCheck.headers.get('x-cotacoes-daily-limit') === '86400', 'Plano starter possui cota diária de 86.400 requisições');
-assert(resStarterCheck.headers.get('x-cotacoes-window-daily') === '86400s', 'Janela diária oficial de 86.400 segundos');
-assert(resStarterCheck.headers.get('x-cotacoes-cadence') === '1 req/s contínuo 24/7', 'Cadência do plano starter é 1 req/s contínuo 24/7');
+assert(resStarterCheck.headers.get('x-cotacoes-plan') === 'free', 'Token cot_start_ falso continua plano free');
+assert(resStarterCheck.headers.get('x-cotacoes-daily-limit') === '500', 'Cota diaria publica e 500, nao 86.400');
+assert(resStarterCheck.headers.get('x-cotacoes-window-daily') === '86400s', 'Janela diaria oficial de 86.400 segundos');
+assert(resStarterCheck.headers.get('x-cotacoes-cadence') === '30 RPM (0.5 req/s)', 'Cadencia publica e 30 RPM');
 
 // ─── 20. VALIDAÇÃO DOS NOVOS MÉTODOS DO SDK CotacoesPro ───
 console.log('\n--- 20. Novos Métodos do SDK Oficial CotacoesPro ---');
@@ -353,7 +347,7 @@ assert(typeof CotacoesPro.exportarCsv === 'function', 'Método CotacoesPro.expor
 // ─── 21. HEALTHCHECK E TELEMETRIA DO CLUSTER (/api/cotacoes/health) ───
 console.log('\n--- 21. Healthcheck & Telemetria do Cluster Anycast ---');
 
-const masterHeader = { 'Authorization': 'Bearer cot_master_full_test_suite' };
+const masterHeader = { 'cf-connecting-ip': '198.51.100.40' }; // sem chave: bucket publico proprio por IP
 
 const resHealth = await worker.fetch(new Request('https://api.test/api/cotacoes/health', { headers: masterHeader }), {});
 assert(resHealth.status === 200, 'Rota /api/cotacoes/health responde HTTP 200');
