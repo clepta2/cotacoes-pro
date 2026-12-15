@@ -98,23 +98,10 @@ function resolverPlanoEChave(request) {
     return { plano: 'free', keyId: `ip_${clientIp}`, config: PLANOS_CONFIG.free, isAnonymous: true };
   }
 
-  if (token.startsWith('cot_master_') || token === 'cot_master_key_bypass') {
-    return { plano: 'master', keyId: token, config: PLANOS_CONFIG.master, isAnonymous: false };
-  }
-  if (token.startsWith('cot_biz_')) {
-    return { plano: 'business', keyId: token, config: PLANOS_CONFIG.business, isAnonymous: false };
-  }
-  if (token.startsWith('cot_pro_')) {
-    return { plano: 'pro', keyId: token, config: PLANOS_CONFIG.pro, isAnonymous: false };
-  }
-  if (token.startsWith('cot_start_')) {
-    return { plano: 'starter', keyId: token, config: PLANOS_CONFIG.starter, isAnonymous: false };
-  }
-  if (token.startsWith('cot_free_') || token.startsWith('cot_test_')) {
-    return { plano: 'free', keyId: token, config: PLANOS_CONFIG.free, isAnonymous: false };
-  }
-
-  return { plano: 'starter', keyId: token, config: PLANOS_CONFIG.starter, isAnonymous: false };
+  // Sem chave obrigatoria e sem elevacao por prefixo inventado: todo chamador
+  // cai no limite gratuito por IP. Token presente nao muda plano nem limite.
+  const clientIp = request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || 'anonymous_ip';
+  return { plano: 'free', keyId: `ip_${clientIp}`, config: PLANOS_CONFIG.free, isAnonymous: true };
 }
 
 function aplicarRateLimit(keyId, config) {
@@ -616,8 +603,45 @@ async function getMasterFeed() {
     }
   } catch (_) {}
 
+  // Fallback: AwesomeAPI inacessivel a partir do Worker; Frankfurter (BCE)
+  // cobre o fiat principal. Crypto/agro seguem baseline sinalizado.
+  try {
+    const simbolos = ['USD','EUR','GBP','ARS','JPY','CHF','AUD','CNY','ILS','SGD','DKK','HKD','MXN','NOK','NZD','PLN','SEK','THB','TRY','ZAR','KRW','INR','RUB','PHP','IDR','MYR','BGN','CZK','HUF','ISK','RON'];
+    const rf = await fetch(`https://api.frankfurter.dev/v1/latest?base=BRL&symbols=${simbolos.join(',')}`, {
+      headers: { 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (rf.ok) {
+      const dadosF = await rf.json();
+      const fiatF = { ...BASELINE_DATA.fiat };
+      let atualizados = 0;
+      for (const [codigo, taxa] of Object.entries(dadosF.rates || {})) {
+        if (fiatF[codigo] && taxa > 0) {
+          const preco = parseFloat((1 / taxa).toFixed(4));
+          fiatF[codigo] = { ...fiatF[codigo], cotacao: preco, compra: preco, venda: preco, fonte: 'Frankfurter/BCE' };
+          atualizados++;
+        }
+      }
+      if (atualizados) {
+        memoryFeedCache = {
+          ...BASELINE_DATA,
+          atualizadoEm: new Date().toISOString(),
+          provedor: 'Frankfurter/BCE (fiat) + baseline (crypto/agro/indices)',
+          degradado: true,
+          fiat: fiatF,
+          indicesBrasil: indicesOficiais
+        };
+        lastFetchTimestamp = now;
+        return memoryFeedCache;
+      }
+    }
+  } catch (_) {}
+
   memoryFeedCache = {
     ...BASELINE_DATA,
+    atualizadoEm: new Date().toISOString(),
+    provedor: 'Baseline interno (upstream indisponivel no momento)',
+    degradado: true,
     indicesBrasil: indicesOficiais
   };
   lastFetchTimestamp = now;
@@ -971,6 +995,20 @@ export default {
     // 1. CORS Preflight
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    // API publica somente leitura: escrita sem autorizacao nao existe.
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(JSON.stringify({ ok: false, error: 'METHOD_NOT_ALLOWED', mensagem: 'API publica somente leitura: use GET.' }), {
+        status: 405,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Allow': 'GET, HEAD, OPTIONS' }
+      });
+    }
+    if (path === '/health' || path === '/status') {
+      return new Response(JSON.stringify({ ok: true, servico: 'cotacoes-pro-api', status: 'up' }), {
+        status: 200,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=30, s-maxage=30' }
+      });
     }
 
     // 2. Resolução de Plano e Rate Limiting Duplo (60s RPM & 86400s Cota Diária)
