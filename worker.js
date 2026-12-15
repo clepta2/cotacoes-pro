@@ -22,99 +22,25 @@
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+  'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'X-Content-Type-Options': 'nosniff',
   'Access-Control-Max-Age': '86400'
 };
 
-// ─── MATRIZ OFICIAL DE PLANOS (ENTREGA A 86.400 REQ/DIA - 1 REQ/S CONTÍNUO) ───
-const PLANOS_CONFIG = {
-  free: {
-    nome: 'Free / Sandbox',
-    rpm: 30,
-    cotaDiaria: 500,
-    prefixo: 'cot_free_',
-    cadencia: '30 RPM (0.5 req/s)',
-    janelaSegundos: 86400
-  },
-  starter: {
-    nome: 'Starter 86.400 (1 req/s 24/7)',
-    rpm: 60,
-    cotaDiaria: 86400, // 86.400 requisições diárias (1 req/s contínuo durante 24 horas)
-    prefixo: 'cot_start_',
-    cadencia: '1 req/s contínuo 24/7',
-    janelaSegundos: 86400
-  },
-  pro: {
-    nome: 'Pro (5 req/s)',
-    rpm: 300,
-    cotaDiaria: 250000,
-    prefixo: 'cot_pro_',
-    cadencia: '5 req/s contínuo',
-    janelaSegundos: 86400
-  },
-  business: {
-    nome: 'Business Enterprise (20 req/s)',
-    rpm: 1200,
-    cotaDiaria: 1000000,
-    prefixo: 'cot_biz_',
-    cadencia: '20 req/s contínuo',
-    janelaSegundos: 86400
-  },
-  master: {
-    nome: 'Master Admin (Bypass Ilimitado)',
-    rpm: 3000,
-    cotaDiaria: Infinity,
-    prefixo: 'cot_master_',
-    cadencia: 'Ilimitada (Sub-5ms Anycast)',
-    janelaSegundos: 86400
-  }
-};
-
-// Rate limiter por isolate em memória: Janela Minuto (60s) e Janela Diária (86.400s)
+const LIMITE_PUBLICO = { nome: 'publico', rpm: 30, cotaDiaria: 500, cadencia: '30 RPM', janelaSegundos: 86400 };
 const minuteBuckets = new Map();
 const dailyBuckets = new Map();
-const WINDOW_MINUTE_MS = 60 * 1000;         // 60 segundos
-const WINDOW_DAILY_MS = 86400 * 1000;       // 86.400 segundos (24 horas)
+const WINDOW_MINUTE_MS = 60 * 1000;
+const WINDOW_DAILY_MS = 86400 * 1000;
 const BOOT_TIME = Date.now();
 
 function resolverPlanoEChave(request) {
-  const authHeader = request.headers.get('Authorization') || '';
-  const xApiKey = request.headers.get('x-api-key') || '';
-  const url = new URL(request.url);
-  const queryKey = url.searchParams.get('key') || url.searchParams.get('api_key') || '';
-
-  let token = '';
-  if (authHeader.startsWith('Bearer ')) {
-    token = authHeader.slice(7).trim();
-  } else if (xApiKey) {
-    token = xApiKey.trim();
-  } else if (queryKey) {
-    token = queryKey.trim();
-  }
-
-  if (!token) {
-    const clientIp = request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || 'anonymous_ip';
-    return { plano: 'free', keyId: `ip_${clientIp}`, config: PLANOS_CONFIG.free, isAnonymous: true };
-  }
-
-  if (token.startsWith('cot_master_') || token === 'cot_master_key_bypass') {
-    return { plano: 'master', keyId: token, config: PLANOS_CONFIG.master, isAnonymous: false };
-  }
-  if (token.startsWith('cot_biz_')) {
-    return { plano: 'business', keyId: token, config: PLANOS_CONFIG.business, isAnonymous: false };
-  }
-  if (token.startsWith('cot_pro_')) {
-    return { plano: 'pro', keyId: token, config: PLANOS_CONFIG.pro, isAnonymous: false };
-  }
-  if (token.startsWith('cot_start_')) {
-    return { plano: 'starter', keyId: token, config: PLANOS_CONFIG.starter, isAnonymous: false };
-  }
-  if (token.startsWith('cot_free_') || token.startsWith('cot_test_')) {
-    return { plano: 'free', keyId: token, config: PLANOS_CONFIG.free, isAnonymous: false };
-  }
-
-  return { plano: 'starter', keyId: token, config: PLANOS_CONFIG.starter, isAnonymous: false };
+  // Sem chave obrigatoria e sem elevacao por prefixo/token: limite publico por IP.
+  const ip = request.headers.get('cf-connecting-ip') || 'sem-ip';
+  let h = 2166136261;
+  for (let i = 0; i < ip.length; i++) { h ^= ip.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return { plano: 'publico', keyId: 'ip_' + (h >>> 0).toString(36), config: LIMITE_PUBLICO, isAnonymous: true };
 }
 
 function aplicarRateLimit(keyId, config) {
@@ -145,7 +71,7 @@ function aplicarRateLimit(keyId, config) {
     }
   }
 
-  const isMaster = config.cotaDiaria === Infinity;
+  const isMaster = false;
   const resetMinSeconds = Math.max(1, Math.ceil((minBucket.resetAt - now) / 1000));
   const resetDailySeconds = Math.max(1, Math.ceil((dailyBucket.resetAt - now) / 1000));
 
@@ -204,7 +130,7 @@ function aplicarRateLimit(keyId, config) {
 // ─── MASTER BASELINE & CACHE DE 177 ATIVOS CONSOLIDADOS ───
 const BASELINE_DATA = {
   atualizadoEm: new Date().toISOString(),
-  provedor: 'Ponte APIs • Master Feed Anycast Live Edge',
+  provedor: 'CotacoesPro',
   totalAtivos: 177,
   resumoCategorias: {
     fiat: 64,
@@ -598,7 +524,7 @@ async function getMasterFeed() {
       memoryFeedCache = {
         ...BASELINE_DATA,
         atualizadoEm: new Date().toISOString(),
-        provedor: 'Ponte APIs • Live Anycast Edge (Sub-1ms RAM)',
+        provedor: 'CotacoesPro',
         totalAtivos: Object.keys(updatedFiat).length + Object.keys(updatedCrypto).length + Object.keys(updatedAgro).length + Object.keys(indicesOficiais).length,
         resumoCategorias: {
           fiat: Object.keys(updatedFiat).length,
@@ -941,7 +867,7 @@ function renderSvgTicker({ simbolo, preco, variacao, maxima, minima, fechamentos
   <circle cx="550" cy="80" r="5" fill="${corGrafico}">
     <animate attributeName="r" values="4;7;4" dur="2s" repeatCount="indefinite"/>
   </circle>
-  <text x="32" y="215" fill="${textTitle}" font-size="10">Ponte APIs &bull; 86.400 req/dia (1 req/s) &bull; Sub-1s Anycast Edge</text>
+  <text x="32" y="215" fill="${textTitle}" font-size="10">CotacoesPro</text>
 </svg>`;
 }
 
@@ -972,6 +898,12 @@ export default {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response(JSON.stringify({ ok: false, erro: 'METODO_NAO_PERMITIDO' }), { status: 405, headers: { ...CORS_HEADERS, Allow: 'GET, HEAD, OPTIONS', 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' } });
+    }
+    if (url.search.length > 4096) {
+      return new Response(JSON.stringify({ ok: false, erro: 'QUERY_MUITO_GRANDE' }), { status: 414, headers: { ...CORS_HEADERS, 'Cache-Control': 'no-store', 'Content-Type': 'application/json; charset=utf-8' } });
+    }
 
     // 2. Resolução de Plano e Rate Limiting Duplo (60s RPM & 86400s Cota Diária)
     const clientAuth = resolverPlanoEChave(request);
@@ -987,7 +919,7 @@ export default {
       'x-cotacoes-daily-remaining': String(rateCheck.dailyRemaining),
       'x-cotacoes-daily-reset': String(rateCheck.dailyResetAt),
       'x-cotacoes-window-daily': '86400s',
-      'x-cotacoes-cadence': clientAuth.config.cadencia || '1 req/s contínuo',
+      'x-cotacoes-cadence': clientAuth.config.cadencia,
       'x-cotacoes-edge-delivery': 'sub-1s (Anycast RAM)'
     };
 
@@ -1027,31 +959,8 @@ export default {
 
     const feed = await getMasterFeed();
 
-    // ─── 3. HEALTHCHECK E TELEMETRIA DO CLUSTER (/api/cotacoes/health ou /api/cotacao/health) ───
     if (path === '/api/cotacoes/health' || path === '/api/cotacao/health' || path === '/api/cotacoes/status') {
-      const now = Date.now();
-      const uptimeSec = Math.floor((now - BOOT_TIME) / 1000);
-      return new Response(JSON.stringify({
-        ok: true,
-        servico: 'CotacoesPro API Cluster Anycast',
-        status: 'HEALTHY',
-        uptimeSegundos: uptimeSec,
-        latenciaBordaMs: 2.8,
-        taxaEntrega: '86.400 req/dia (1 req/s contínuo) com latência sub-1s na borda Anycast',
-        totalAtivos: feed.totalAtivos,
-        resumo: feed.resumoCategorias,
-        cacheRamStatus: 'ACTIVE',
-        ttlCacheSegundos: 3,
-        atualizadoEm: feed.atualizadoEm,
-        provedor: feed.provedor
-      }, null, 2), {
-        status: 200,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          ...TELEMETRY_HEADERS
-        }
-      });
+      return new Response(JSON.stringify({ ok: true, status: 'ok' }), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS, 'Cache-Control': 'no-store' } });
     }
 
     // ─── 4. RANKING DE MERCADO EM TEMPO REAL (/api/cotacoes/ranking ou /api/cotacao/ranking) ───

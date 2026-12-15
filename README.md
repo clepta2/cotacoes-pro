@@ -1,65 +1,29 @@
 # 🌐 CotacoesPro API & SDK Oficial
 
-[![npm version](https://img.shields.io/npm/v/cotacoes-pro.svg?color=10b981)](https://www.npmjs.com/package/cotacoes-pro)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Edge Latency](https://img.shields.io/badge/Latency-%3C5ms%20(Sub--1s)-10b981.svg)](https://ponte.ozpro.com.br)
 [![Cloudflare Workers](https://img.shields.io/badge/Runtime-Cloudflare%20Edge%20Anycast-F38020.svg)](https://workers.cloudflare.com)
-[![Catálogo Total](https://img.shields.io/badge/Ativos%20Catalogados-170%20Ativos-8b5cf6.svg)](#-4-catálogo-geral-de-ativos-170-ativos-em-tempo-real)
-[![Taxa de Entrega](https://img.shields.io/badge/Entrega-86.400%20req%2Fdia%20(1%20req%2Fs)-0ea5e9.svg)](#-2-arquitetura-de-vazão-86400-reqdia--1-reqs-contínuo)
+[![Versão](https://img.shields.io/badge/Versão-1.0.0-informational.svg)](package.json)
 
 API de Alta Frequência e SDK Oficial de **Cotações Globais em Tempo Real: 64 Moedas Fiduciárias, 48 Criptomoedas e Bitcoins, 32 Commodities Agropecuárias e Mineração, e 26 Indicadores Econômicos Oficiais**.
 
-Projetada para aplicações corporativas, fintechs, e-commerces e planilhas com **cadência contínua garantida de 1 requisição por segundo (86.400 req/dia)** e entrega ultrarrápida na borda Cloudflare Anycast (<5ms de latência RAM).
+Host público conferido em 2026-12-15: `https://cotacoes-pro-api.ssharlatublin.workers.dev` (`GET /api/cotacoes/health` 200 sem chave; `DELETE` 405). Cotações podem vir de cache/baseline e **não são garantia de preço em tempo real** para decisão financeira.
 
 ---
 
 ## ⚡ 1. Destaques da Infraestrutura
 
 * **170 Ativos Consolidados**: 64 moedas mundiais (Américas, Europa, Ásia, África, CPLP, Oriente Médio), 48 criptoativos (BTC, ETH, SOL, BNB, etc.), 32 commodities agropecuárias (Cepea/Esalq/B3) e 26 índices oficiais (Bacen, IBGE, FGV, B3, S&P, Nasdaq).
-* **Cadência Contínua de 1 req/s (86.400 req/dia)**: Controle rígido de vazão por isolate na Cloudflare Edge com dupla janela (60s RPM e 86.400s diário).
+* **Limite público antiabuso**: 30 req/min e 500 req/dia por IP, sem chave (ver seção 2).
 * **Ranking de Mercado em Tempo Real**: Endpoint com as maiores altas (Top Gainers), maiores baixas (Top Losers) e ativos mais populares.
 * **Simulador de Investimentos com IR Regressivo**: Cálculo financeiro comparativo entre Tesouro Selic, CDI 100%, Poupança e Inflação (IPCA), com alíquota regressiva oficial de IR.
 * **Cotações Cruzadas Diretas REST**: `GET /api/cotacoes/:de/:para` (ex: `/USD/BRL`, `/EUR/USD`, `/BTC/BRL`).
 * **Multi-Formato**: Saída nativa em **JSON**, **CSV** (integração direta com Excel e Google Sheets via `=IMPORTDATA`), **XML** e gráficos vetoriais **SVG**.
-* **Micro-cache de Borda (3s)**: Respostas sub-1s (<5ms) com proteção de upstream.
+* **Cache**: respostas públicas de cotação podem ter `Cache-Control` curto (conferido `max-age=30` em USD/BRL em 2026-12-15); health vai `no-store`.
 
 ---
 
-## ⏱️ 2. Arquitetura de Vazão: 86.400 req/dia & 1 req/s Contínuo
+## ⏱️ 2. Acesso e limites (antiabuso)
 
-$$\text{86.400 segundos por dia} \times 1\text{ requisição por segundo} = \mathbf{86.400\text{ requisições diárias}}$$
-
-O plano **Starter 86.400** garante que robôs, bots de arbitragem, e-commerces e sistemas contábeis possam efetuar **1 requisição a cada 1 segundo ininterruptamente durante as 24 horas do dia**:
-
-| Plano | Vazão (RPM / 60s) | Cota Diária (86.400s) | Cadência Efetiva | Finalidade Recomendada |
-|---|---|---|---|---|
-| 🟢 **Free / Sandbox** | 30 RPM | 500 req / dia | 0.5 req/s pico | Prototipagem e desenvolvimento |
-| 🔵 **Starter 86.400** | **60 RPM (1 req/s)** | **86.400 req / dia** | **1 req/s contínuo 24/7** | E-commerce, checkouts e robôs de cotação |
-| 🟣 **Pro** | 300 RPM (5 req/s) | 250.000 req / dia | 5 req/s contínuo | Fintechs, ERPs e portais de notícias |
-| 🟠 **Business Enterprise** | 1.200 RPM (20 req/s) | 1.000.000 req / dia | 20 req/s contínuo | Bancos, corretoras e alto volume institucional |
-| 🔴 **Master Admin** | 3.000 RPM (50 req/s) | Ilimitado (Infinity) | Vazão sem restrições | Gestão central de infraestrutura |
-
-### Telemetria HTTP em 100% das Respostas
-```http
-x-cotacoes-plan: starter
-x-cotacoes-ratelimit-limit: 60
-x-cotacoes-ratelimit-remaining: 59
-x-cotacoes-daily-limit: 86400
-x-cotacoes-daily-remaining: 86399
-x-cotacoes-daily-reset: 1794675600
-x-cotacoes-window-daily: 86400s
-x-cotacoes-cadence: 1 req/s contínuo 24/7
-x-cotacoes-edge-delivery: sub-1s (Anycast RAM)
-```
-
----
-
-## 🔑 3. Autenticação (RFC 6750 Bearer & x-api-key)
-
-```http
-Authorization: Bearer cot_start_live_token123
-```
-*(ou cabeçalho `x-api-key: cot_start_live_token123`)*
+Sem chave de API: nenhuma chave é exigida, aceita por query ou eleva o limite — prefixo de token não dá plano. Leitura pública com limite por IP de **30 req/min e 500 req/dia** (janelas em memória por isolate; `429` com `Retry-After` ao exceder). Métodos diferentes de GET/HEAD/OPTIONS retornam `405`.
 
 ---
 
@@ -114,64 +78,64 @@ Rota especializada: `GET /api/cotacoes/indices` (suporta `?formato=csv`)
 
 ### 1. Healthcheck do Cluster Anycast
 ```bash
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/health"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/health"
 ```
 
 ### 2. Ranking de Mercado (Top Gainers & Losers)
 ```bash
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/ranking"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/ranking"
 ```
 
 ### 3. Simulador de Investimentos (Selic vs CDI vs Poupança com IR)
 ```bash
 # Simula R$ 10.000 investidos por 12 meses
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/simulador?valor=10000&meses=12"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/simulador?valor=10000&meses=12"
 ```
 
 ### 4. Cotação Cruzada Direta REST
 ```bash
 # Dólar para Real
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/USD/BRL"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/USD/BRL"
 
 # Euro para Dólar Americano
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/EUR/USD"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/EUR/USD"
 
 # Bitcoin para Real
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/BTC/BRL"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/BTC/BRL"
 ```
 
 ### 5. Catálogo Completo Estruturado
 ```bash
 # JSON
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/catalogo"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/catalogo"
 
 # Exportar direto em CSV para Excel
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/catalogo?formato=csv"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/catalogo?formato=csv"
 ```
 
 ### 6. Busca em Tempo Real
 ```bash
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/busca?q=ouro"
-curl -X GET "https://ponte.ozpro.com.br/api/cotacoes/busca?q=celic"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/busca?q=ouro"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/busca?q=celic"
 ```
 
 ### 7. Consulta Múltipla em Lote
 ```bash
-curl -X GET "https://ponte.ozpro.com.br/api/cotacao/atual?pares=USD-BRL,BTC-BRL,SELIC,SOJA,OURO_G"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacao/atual?pares=USD-BRL,BTC-BRL,SELIC,SOJA,OURO_G"
 ```
 
 ### 8. Conversor Universal com Cálculo Fiscal de IOF
 ```bash
-curl -X GET "https://ponte.ozpro.com.br/api/cotacao/conversao?de=USD&para=BRL&valor=250&iof=4.38"
+curl -X GET "https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacao/conversao?de=USD&para=BRL&valor=250&iof=4.38"
 ```
 
 ### 9. Gráficos Vetoriais SVG Anycast com Temas e Paletas
 ```html
 <!-- Tema escuro padrão com paleta emerald -->
-<img src="https://ponte.ozpro.com.br/api/cotacoes/BTC?formato=svg&periodo=30d" width="580" height="240" />
+<img src="https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/BTC?formato=svg&periodo=30d" width="580" height="240" />
 
 <!-- Tema claro com paleta azul para sites claros -->
-<img src="https://ponte.ozpro.com.br/api/cotacoes/USD?formato=svg&tema=light&paleta=blue" width="580" height="240" />
+<img src="https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/USD?formato=svg&tema=light&paleta=blue" width="580" height="240" />
 ```
 
 ---
@@ -183,12 +147,12 @@ Você pode sincronizar as cotações em tempo real nas suas planilhas usando a f
 ### Google Sheets
 Coloque na célula `A1`:
 ```excel
-=IMPORTDATA("https://ponte.ozpro.com.br/api/cotacoes/fiat?formato=csv")
+=IMPORTDATA("https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/fiat?formato=csv")
 ```
 
 Para consultar o Dólar diretamente em uma célula:
 ```excel
-=INDEX(IMPORTDATA("https://ponte.ozpro.com.br/api/cotacoes/USD?formato=csv"), 2, 4)
+=INDEX(IMPORTDATA("https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/USD?formato=csv"), 2, 4)
 ```
 
 ---
@@ -199,7 +163,7 @@ Para consultar o Dólar diretamente em uma célula:
 ```javascript
 import { CotacoesPro } from 'cotacoes-pro';
 
-CotacoesPro.configure({ apiKey: 'cot_start_live_token123' });
+// Sem chave: nao configure apiKey.
 
 // 1. Simular investimento de R$ 50.000 por 24 meses
 const sim = await CotacoesPro.simularInvestimento({ valor: 50000, meses: 24 });
@@ -220,15 +184,12 @@ const csv = await CotacoesPro.exportarCsv('agro');
 ### 🔹 Python (requests)
 ```python
 import requests
-
-headers = { "Authorization": "Bearer cot_start_live_token123" }
-
 # Ranking em tempo real
-rank = requests.get("https://ponte.ozpro.com.br/api/cotacoes/ranking", headers=headers).json()
+rank = requests.get("https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacoes/ranking").json()
 print("Top Gainers:", [a['codigo'] + ' (' + a['var24h'] + ')' for a in rank['maioresAltas']])
 
 # Conversão com IOF
-conv = requests.get("https://ponte.ozpro.com.br/api/cotacao/conversao?de=EUR&para=BRL&valor=1000&iof=4.38", headers=headers).json()
+conv = requests.get("https://cotacoes-pro-api.ssharlatublin.workers.dev/api/cotacao/conversao?de=EUR&para=BRL&valor=1000&iof=4.38").json()
 print(f"Total: R$ {conv['conversao']['totalFinalComIof']}")
 ```
 
@@ -252,4 +213,5 @@ Resultado:
 ---
 
 ## 📄 9. Licença
-Distribuído sob licença **MIT** &copy; 2026 Clepta Tech.
+
+**Divergência aberta:** `package.json` declara `MIT`, mas **não há arquivo `LICENSE` neste repositório**. Até o dono confirmar e adicionar o arquivo, não trate a licença como definida nem reutilize com base só neste README.
