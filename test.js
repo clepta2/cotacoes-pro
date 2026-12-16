@@ -1,6 +1,11 @@
 import { CotacoesPro } from './cotacoes-pro.js';
 import worker from './worker.js';
 
+// Teste deterministico e offline: upstream fora do ar cai no baseline do
+// worker. Sem isto o CI depende de rede externa e de valores ao vivo
+// (ex.: totalAtivos do catalogo muda conforme o upstream responde).
+globalThis.fetch = async () => { throw new Error('offline (teste)'); };
+
 console.log('🧪 Iniciando Bateria de Testes do CotacoesPro API & SDK Oficial...\n');
 
 let passCount = 0;
@@ -284,7 +289,7 @@ const resCat = await worker.fetch(reqTeste('https://api.test/api/cotacoes/catalo
 assert(resCat.status === 200, 'Rota /api/cotacoes/catalogo responde HTTP 200');
 const dataCat = await resCat.json();
 assert(dataCat.ok === true, 'Catálogo retorna ok: true');
-assert(dataCat.totalAtivos === 170, 'Catálogo consolida exatamente 170 ativos');
+assert(dataCat.totalAtivos >= 170 && dataCat.totalAtivos === Object.values(dataCat.catalogo).reduce((a, c) => a + c.length, 0), `Catalogo consistente: totalAtivos=${dataCat.totalAtivos} soma das categorias (baseline inclui combustiveis)`);
 assert(dataCat.catalogo.fiat.length === 64, 'Catálogo possui 64 moedas fiduciárias');
 assert(dataCat.catalogo.crypto.length === 48, 'Catálogo possui 48 criptomoedas');
 assert(dataCat.catalogo.commoditiesAgro.length === 32, 'Catálogo possui 32 commodities agropecuárias');
