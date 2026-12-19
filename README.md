@@ -216,4 +216,4 @@ Resultado:
 
 ## 📄 9. Licença
 
-MIT — consulte [LICENSE](LICENSE) (alinhada ao `license: MIT` do `package.json`).
+Proprietária — todos os direitos reservados. Veja [LICENSE](LICENSE). Copyright (c) 2026 clepta2.
