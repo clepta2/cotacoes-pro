@@ -1,21 +1,16 @@
-MIT License
+Copyright (c) 2026 clepta2. Todos os direitos reservados.
 
-Copyright (c) 2026 clepta2
+TERMOS DE USO E LICENÇA DO CLIENTE SDK / DOCUMENTAÇÃO:
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Este repositório destina-se à consulta da documentação técnica e ao uso
+do cliente SDK para integração com a API pública hospedada no
+Cloudflare Workers.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+1. A leitura pública da API não exige chave de API. O uso está sujeito
+   aos limites antiabuso por IP e às demais proteções do serviço;
+   chave falsa ou inventada não eleva limite algum.
+2. Este repositório não é um projeto aberto para modificação, fork
+   comercial não autorizado ou engenharia reversa.
+3. É vedada a redistribuição comercial, a hospedagem espelhada não
+   autorizada e qualquer tentativa de contornar os limites antiabuso,
+   cotas ou proteções do serviço.
